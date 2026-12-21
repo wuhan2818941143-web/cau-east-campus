@@ -25,7 +25,6 @@ fn radiance(p:vec3f,n0:vec3f,tint:vec4f,f:vec4f,st:vec2f,eye:vec3f,sun:vec3f,key
   return vec4f(skyRadiance(environment,skyFilter,-view,sun,0.),1120.);
  }
  let capture=abs(plane.w)>.0001;
- if(capture&&dot(vec4f(p,1.),plane)<.033){discard;}
  let deciduous=k==9||k==66;
  let golden=deciduous&&autumn;
  let plant=deciduous||k==65||k==36||k==39||k==37;
@@ -35,7 +34,7 @@ fn radiance(p:vec3f,n0:vec3f,tint:vec4f,f:vec4f,st:vec2f,eye:vec3f,sun:vec3f,key
  let walk=k==4||k==5||k==23||k==26;
  let bed=k==7||k==8;
  let flatGround=top&&(walk||k==61||k==13||k==27||k==28||street||k==29||k==0||k==1||k==8);
- if(capture&&plane.y>.5&&flatGround&&p.y<.47){discard;}
+ // @cutouts
  let lightUV=(p.xz+vec2f(192.,296.))/vec2f(448.,752.);
  let inMap=all(lightUV>=vec2f(0.))&&all(lightUV<=vec2f(1.));
  let lightLod=clamp(log2(footprint*8.),0.,6.);

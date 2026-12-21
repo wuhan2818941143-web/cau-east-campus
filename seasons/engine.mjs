@@ -10,7 +10,7 @@ import {undergrowth,boxwood} from './planting.mjs';
 import {presets,skyRig} from './daylight.mjs';
 import {resources} from './resources.ts';
 import {build,K} from '../grade/site.mjs';
-import {campusMeshes,viewFilter} from '../grade/visibility.mjs';
+import {batchGround,campusMeshes,viewFilter} from '../grade/visibility.mjs';
 import {winterPlantTexture} from '../grade/winterBotany.mjs';
 import {leafTexture} from '../grade/trees.mjs';
 import {makeSurfaceTexture} from '../grade/surface.mjs';
@@ -18,6 +18,7 @@ import {occlusionMap,textSigns} from './maps.mjs';
 import radiance from './lighting.wgsl';
 import skySource from './atmosphere.wgsl';
 import weathering from './wear.wgsl';
+import cutouts from './cutouts.wgsl';
 import {useFields,fallenLeaves,roadInlets} from './wear.mjs';
 import {westShade} from './westShade.mjs';
 const lightingSource=radiance.replace('// @wear',weathering).replace('// @westShade',westShade(true));
@@ -115,10 +116,15 @@ export async function init(canvas,quality='fine'){
   return {span,rt,camera,matrix:uniform(new T.Matrix4()),tex:texture(rt.texture),center:v(1e4,0,1e4)}
  });
  const primary=new T.NodeMaterial();primary.side=T.DoubleSide;primary.toneMapped=false;
- const {parts,emit}=campusMeshes(scene,primary),visibility=viewFilter(parts);
+ const {parts,emit}=campusMeshes(scene,primary);
  const use=useFields(),patina=uniform(1),planting=undergrowth(),crowns=canopy();
  const wind=uniform(new T.Vector4(0,.82,0,0));
- const data=build({emit:b=>{use.collect(b);crowns.collect(b);if(planting.collect(b))emit(patchGeometry(b))},webLOD:true,filteredJoints:true});
+ const terrainBatch=batchGround(b=>emit(patchGeometry(b)));
+ const data=build({emit:b=>{
+  use.collect(b);crowns.collect(b);
+  if(planting.collect(b))terrainBatch.add(b)
+ },webLOD:true,filteredJoints:true});
+ terrainBatch.flush();
  use.inlets.push(...roadInlets(data,use.markings,b=>emit(patchGeometry(b))));
  curbSnow(data,use.edges,use.inlets,b=>emit(patchGeometry(b)));
  snowPack(data,b=>emit(patchGeometry(b)));
@@ -166,23 +172,31 @@ export async function init(canvas,quality='fine'){
   const z=float(.5).sub(positionWorld.dot(sun).div(2400)),d=z.mul(255);
   return vec4(d.floor().div(255),d.fract(),0,cover.a)
  })());
- const env=wgslFn(lightingSource);
+ // Even a conditional discard can prevent early depth writes. The main
+ // opaque pass never clips leaves, drains or the far side of a mirror.
+ const solid=wgslFn(lightingSource);
+ const clipped=wgslFn(lightingSource.replace('// @cutouts',cutouts));
  const capturePlane=uniform(new T.Vector4()),surfacePlane=uniform(new T.Vector4());
  const mirrorTarget=()=>new T.RenderTarget(4,4,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(4,4,T.FloatType)});
  const liquid=mirrorTarget(),facade=mirrorTarget();
  const waterVP=uniform(new T.Matrix4()),wallVP=uniform(new T.Matrix4());
  const fake=texture(granite.value),waterMap=texture(liquid.texture),wallMap=texture(facade.texture);
- const shade=(point,normal,base,mask,st,secondary=false)=>env(
-  point,normal,base,mask,st,cameraPosition,sun,key,sky,look,season,climate,
+ const shade=(point,normal,base,mask,st,secondary=false)=>(mask===null&&!secondary?solid:clipped)(
+  point,normal,base,mask??vec4(1),st,cameraPosition,sun,key,sky,look,season,climate,
   shadowCams[0].matrix,shadowCams[1].matrix,shadowCams[0].tex,shadowCams[1].tex,
   environment,sampler(environment),noise,granite,wood,bark,lawn,lawnN,shrub,sampler(lawn),occ,sampler(occ),asphalt,
   secondary?fake:waterMap,secondary?fake:wallMap,waterVP,wallVP,secondary?capturePlane:surfacePlane,patina
  );
- primary.fragmentNode=Fn(()=>shade(positionWorld,normalLocal,tint,foliage(),uv()))();
+ primary.fragmentNode=Fn(()=>shade(positionWorld,normalLocal,tint,null,uv()))();
+ const masked=nodeMaterial(Fn(()=>shade(positionWorld,normalLocal,tint,foliage(),uv()))());
  const foliageMaterial=nodeMaterial(Fn(()=>shade(positionWorld,normalLocal,tint,foliage(true),uv()))());
  foliageMaterial.positionNode=sway(N.positionLocal,id,uv(),wind,cameraPosition);
- for(const m of parts)if(m.userData.zone===14)m.material=foliageMaterial;
+ for(const m of parts){
+  const d=m.userData;
+  m.material=d.zone===14?foliageMaterial:d.masked?masked:primary
+ }
  const reflected=nodeMaterial(Fn(()=>shade(positionWorld,normalLocal,tint,foliage(),uv(),true))());
+ const visibility=viewFilter(parts,reflected);
  const signs=new T.Mesh(geometry,nodeMaterial(Fn(()=>{
   const a=texture(atlas);a.a.lessThan(.32).discard();
   const lit=N.max(sky.y.mul(1.5),attribute('shine','float').mul(2.13).add(.26));
@@ -333,11 +347,9 @@ export async function init(canvas,quality='fine'){
   surfacePlane.value.set(pool||wet?1:0,wallHit?.id||0,planeY,0);
   if(!doWater&&!doWall)return;
   signs.visible=false;
-  for(const m of parts)m.material=reflected;
   if(doWater)mirrorScene('y',planeY,1,liquid,waterVP);
   if(doWall)mirrorScene(wallHit.axis,wallHit.at,wallHit.side,facade,wallVP);
   capturePlane.value.set(0,0,0,0);
-  for(const m of parts)m.material=m.userData.zone===14?foliageMaterial:primary;
   signs.visible=true
  }
  function inBreeze(){return wind.value.y>0&&calendar[0]!==3&&calendar[2]!==3&&mode!==2}

@@ -108,8 +108,11 @@ export function init(canvas){
  let expA=rt(1,1),expB=rt(1,1);
  const U=wrap({uMode:0,uSeason:0,uWinter:false,uDormMirror:false,uWinterPlants:winterPlantTexture(T),uPass:0,uFast:false,uRibPhase:new T.Vector3(),uWideVP:new T.Matrix4(),uWideShadow:null,uSky:skyMap.texture,uCity:null,uShadow:null,uRadiance:null,uSurface:makeSurfaceTexture(T),uLeaves:leafTexture(T),uPetals:leafTexture(T,true),uGround:null,uSunVP:new T.Matrix4(),uMirrorVP:new T.Matrix4(),uGlassVP:new T.Matrix4(),uFacade:null,uScreenGlass:false,uSun:new T.Vector3(),uMirror:null});
  const primary=mat(S.objVert,S.objFrag,U,{side:T.DoubleSide}),depth=mat(S.objVert,S.depthFrag,U,{side:T.DoubleSide});
- const {parts,emit}=campusMeshes(scene,primary),visibility=viewFilter(parts);
+ const {parts,emit}=campusMeshes(scene,primary);
  const data=build({emit,webLOD:true});
+ const solid=mat(S.objVert,S.objFrag,U,{side:T.DoubleSide,defines:{CAMPUS_SOLID:1}});
+ for(const m of parts)if(!m.userData.masked)m.material=solid;
+ const visibility=viewFilter(parts,primary);
  U.uGround.value=occlusionMap(data);
  const label=textSigns(data,scene,U);
  const auraG=new T.BufferGeometry(),points=[],size=[],uvs=[],ndx=[];

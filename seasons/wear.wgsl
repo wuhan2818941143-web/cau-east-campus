@@ -23,10 +23,6 @@
  var glassDust=0.;
  let brandNew=k>=59&&k<=62;
  if(k==63){
-   let coverageBySeason=select(select(.106,.148,spring),.85,autumn);
-   let amount=select(coverageBySeason,.327,cold)*min(age,1.16);
-   let keep=amount*select(1.,.14,frost)*(1.-smoothstep(18.,43.,dist));
-   if(st.x>keep||m==2.){discard;}
    if(autumn){
      // Still a little darker and drier than foliage on the tree.
      let pigment=clamp(.71*albedo.r+.23*st.x+.15,0.,1.);
@@ -40,7 +36,6 @@
    relief=.154*(fine.gb-.5);rough=.78;
  }
  if(k==64){
-   if(age<=0.||m==2.||dist>=44.){discard;}
    let inset=min(rimST.x,rimST.y);
    let seam=coverage(abs(inset-.027),.0045,footprint);
    let groove=abs(fract(st.x*12.)-.5)*.06583;

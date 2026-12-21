@@ -1,5 +1,6 @@
 import {SX,ZAt} from './survey.mjs';
 import * as T from 'three';
+import {K} from './site.mjs';
 
 // The source positions are in world space. Split only the index stream.
 // A triangle crossing a cell boundary contributes to that cell's full bounds.
@@ -27,9 +28,60 @@ function cells(b,box,step){
  return buckets.values()
 }
 
+// Road markings, kerbs and paving share the same material and visibility
+// rules. Keep the named sources intact for wear and walkability, then
+// emit a single spatial grid instead of one grid per source layer.
+function mergeGround(layers){
+ const count=layers.reduce((n,b)=>n+b.position.length/3,0);
+ const Index=count>65535?Uint32Array:Uint16Array;
+ const index=new Index(layers.reduce((n,b)=>n+b.index.length,0));
+ const merged={name:'29 地形/铺地与道路',shadow:false,index};
+ for(const [key,size] of [['position',3],['normal',3],['color',4],['uv',2]]){
+  const Attribute=layers[0][key].constructor;
+  const data=new Attribute(count*size);
+  let offset=0;
+  for(const layer of layers){data.set(layer[key],offset);offset+=layer[key].length}
+  merged[key]=data
+ }
+ let base=0,offset=0;
+ for(const layer of layers){
+  for(let i=0;i<layer.index.length;i++)index[offset++]=layer.index[i]+base;
+  base+=layer.position.length/3
+ }
+ return merged
+}
+
+// WebGPU uses reversed, float depth. WebGL keeps its original, separate
+// layers so distant coplanar road paint retains its draw order.
+export function batchGround(emit){
+ const layers=[];
+ return {
+  add(b){
+   if(b.name.startsWith('29 地形/')&&!b.shadow&&!b.lodCount&&!b.farCount)layers.push(b);
+   else emit(b)
+  },
+  flush(){
+   if(!layers.length)return;
+   emit(mergeGround(layers));
+   layers.length=0
+  }
+ }
+}
+
+// The fourth tint byte is a material ID. Only these surfaces may cut
+// holes in a primary pass. Mixed layers and both bike LODs stay conservative.
+// 63 and 64 are the seasonal leaf litter and curb drains in wear.mjs.
+const cutouts=new Uint8Array(256);
+for(const id of [K.leaf,K.needles,K.ginkgo,K.blossom,K.twig,K.straw,K.dryleaf,63,64])cutouts[id]=1;
+function hasCutout(colors){
+ for(let i=3;i<colors.length;i+=4)if(cutouts[colors[i]])return true;
+ return false
+}
+
 export function campusMeshes(scene,material){
  const parts=[],lots=new Map();
  function emit(b){
+  const masked=hasCutout(b.color);
   const {name}=b,zone=parseInt(name),cover=name.includes('地被细节');
   const tree=zone===14||name.includes('冬季/乔木'),bike=zone===24,car=zone===15;
   const coat=name.includes('挡风被'),snow=name.includes('融雪');
@@ -46,13 +98,13 @@ export function campusMeshes(scene,material){
    g.boundingBox=c.box;g.boundingSphere=c.box.getBoundingSphere(new T.Sphere());
    if(bike&&name.endsWith('/远景')){
     const lot=lots.get(name.slice(0,-3));
-    lot.proxy=g;lot.box.union(c.box);
+    lot.proxy=g;lot.masked||=masked;lot.box.union(c.box);
     continue
    }
    const m=new T.Mesh(g,material);
    m.name=name;m.castShadow=b.shadow;m.matrixAutoUpdate=false;
    const lod=b.lodCount?c.lod:null,far=b.farCount?c.far:null;
-   m.userData={season,zone,tree,cover,car,bike,coat,snow,land:zone===7||zone===29,
+   m.userData={season,zone,masked,tree,cover,car,bike,coat,snow,land:zone===7||zone===29,
      box:bike?c.box.clone():c.box,lod,far,full:g,proxy:null,simple:false};
    if(bike)lots.set(name,m.userData);
    scene.add(m);parts.push(m)
@@ -96,13 +148,17 @@ export function hiddenByBuilding(p,box){
  return false
 }
 
-export function viewFilter(parts){
+export function viewFilter(parts,mirrorMaterial){
+ // Reflection clipping is only needed by meshes in a visible reflected
+ // cell. Remember their normal material before the first shadow bake.
+ for(const m of parts)m.userData.main=m.material;
  const frustum=new T.Frustum(),vp=new T.Matrix4();
  // Keep shadows and environment probes independent of the player's position.
  function restore(active){
   for(const m of parts){
    const d=m.userData;
    m.visible=d.active=active(m);
+   m.material=d.main;
    m.geometry=d.full;m.geometry.setDrawRange(0,Infinity);
    m.frustumCulled=true
   }
@@ -145,6 +201,7 @@ export function viewFilter(parts){
     m.geometry.setDrawRange(0,count)
    }
    // The exact jittered camera was used above, including in reflected views.
+   m.material=reflection&&mirrorMaterial?mirrorMaterial:d.main;
    m.frustumCulled=false;m.visible=true
   }
  }

@@ -200,7 +200,9 @@ void winterPlantSurface(int k,vec3 p,vec2 uv,float dist,inout vec3 a,inout vec3 
  float cut=twig?.099+.244/(1.+span*.26)+.045*smoothstep(18.,76.,dist):k==37?.236:k==36?.266:.313;
  cut+=.41*(1.-smoothstep(.005,.069,facing));
  if(twig&&uSeason==6.)cut*=.59;
+#ifndef CAMPUS_SOLID
  if(f.a<cut) discard;
+#endif
  a*=min(vec3(1.),f.rgb/f.a);
  if(!gl_FrontFacing) n=-n;
  if(k==37){

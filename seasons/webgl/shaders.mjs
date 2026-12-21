@@ -162,13 +162,16 @@ void main(){
  bool flowering=k==50&&uSeason==5.;
  if(k==50)k=9;
  bool evening=uMode>.5&&uMode<1.5,clay=uMode>1.5,foliage=k==9||k==65;
+#ifndef CAMPUS_SOLID
  if(uPass==1&&p.y<.065)discard;
  if(uPass==3&&(uDormMirror?(p.x>100.52||k==32):(p.z<-45.38||k==25)))discard;
+#endif
  vec3 ng=normalize(vN),n=ng,V=normalize(cameraPosition-p),a=vTint.rgb*(1./255.);
  if(!gl_FrontFacing&&!foliage)n=ng=-ng;
  float dist=length(cameraPosition-p);
  float rough=.77,wet=0.,ao=1.;
  bool pane=k==32||k==2||k==12||k==21||k==15||k==24||k==25,ground=k==4||k==5||k==14||k==23||k==26||(k>=27&&k<=29);
+#ifndef CAMPUS_SOLID
  if(foliage){
   vec4 f=flowering?texture(uPetals,vUv):texture(uLeaves,vUv);
   vec2 dx=dFdx(vUv),dy=dFdy(vUv);
@@ -190,6 +193,7 @@ void main(){
    }
   n=normalize(ng+vec3(.82*(f.g-.5),1.12*(f.r-.61),.88*(f.b-.5)));
  }
+#endif
  if(k>=34&&k<=39&&k!=38)winterPlantSurface(k,p,vUv,dist,a,n);
  if(clay){
   a=vec3(.856,.849,.83);
