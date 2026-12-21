@@ -57,7 +57,7 @@ export function canopy(){
   });
   const frustum=new T.Frustum(),vp=new T.Matrix4(),sphere=new T.Sphere();
   const last=new T.Vector3(1e5,1e5,1e5),dir=new T.Quaternion();
-  let lens=0,aspect=0,range=0,limit=0;
+  let lens=0,aspect=0,range=0,limit=0,primed=false;
   const hide=()=>{for(const layer of layers)layer.mesh.visible=false};
   function prepare(cam,radius,budget){
    hide();
@@ -94,7 +94,14 @@ export function canopy(){
     }
     wind.value.z=effective
    }
-   for(const l of layers)l.mesh.visible=l.size>0&&wind.value.z>.05
+   for(const l of layers)l.mesh.visible=l.size>0&&wind.value.z>.05;
+   // The four templates share one pipeline. On the first leafy frame,
+   // let Three prepare it with zero instances if no shoots are nearby.
+   // No triangles are drawn until a real branch enters the camera range.
+   if(!primed){
+    if(!layers.some(l=>l.mesh.visible)&&layers[0].g.instanceCount===0)layers[0].mesh.visible=true;
+    primed=true
+   }
   }
   return {prepare,hide}
  }

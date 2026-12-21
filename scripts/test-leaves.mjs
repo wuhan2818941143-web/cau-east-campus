@@ -23,6 +23,17 @@ try{
   const canvas=document.querySelector('canvas');
   const e=await init(canvas,'auto'),c=e.cam;
   e.setWind(0);e.lens.grain=0;e.lens.ev=.066;
+  // A winter start must not prime the leaf shader. From well above the
+  // canopy, the first summer pass registers one empty template, then none.
+  const shoots=e.scene.children.filter(m=>m.geometry?.getAttribute('socket'));
+  const warmup=[];
+  c.position.set(0,150,0);c.lookAt(0,0,-1);
+  for(const mode of [8,0,0]){
+   e.setMode(mode);
+   e.render(1/60,true,true);
+   warmup.push(shoots.filter(m=>m.visible).map(m=>m.geometry.instanceCount))
+  }
+  e.discontinuity();e.resetExposure();
   const ease=i=>{const u=i/224;return u*.68+u*u*(3-2*u)*.32};
   const t=ease(54);
   c.near=.085;c.fov=49.9-3.3*t;
@@ -50,10 +61,11 @@ try{
    prev=y
   }
   await e.ready();
-  return {green:green/total,mean:diff/total,flashRate:flashes/total}
+  return {warmup,green:green/total,mean:diff/total,flashRate:flashes/total}
  });
  console.log('Summer canopy',stats);
  assert.deepEqual(errors,[]);
+ assert.deepEqual(stats.warmup,[[],[0],[]],'Prime a single leaf pipeline without drawing any shoots');
  assert(stats.green>.5,'The crop missed the summer canopy');
  assert(stats.mean<2.5&&stats.flashRate<.025,'Unstable leaf shadows under a moving sun');
 }finally{
